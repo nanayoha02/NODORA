@@ -44,6 +44,27 @@ def contrast_fg(bg: str) -> str:
     return "#111111" if luminance(bg) > 0.36 else "#FFFFFF"
 
 
+def contrast_ratio(a: str, b: str) -> float:
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable(color: str, backgrounds, minimum: float = 4.5) -> str:
+    """Si `color` se lee mal sobre alguno de los fondos, lo acerca a blanco o negro hasta cumplir el contraste mínimo."""
+    def worst(c):
+        return min(contrast_ratio(c, bg) for bg in backgrounds)
+    if worst(color) >= minimum:
+        return color
+    avg = sum(luminance(bg) for bg in backgrounds) / len(backgrounds)
+    target = "#FFFFFF" if avg < 0.4 else "#000000"
+    for i in range(1, 21):
+        cand = mix(color, target, i / 20)
+        if worst(cand) >= minimum:
+            return cand
+    return target
+
+
 def apply_custom(pal: dict, accent: str = "", text: str = "", corners: str = "soft") -> dict:
     """Devuelve una copia de la paleta con el acento, el color de letra y las esquinas del usuario."""
     p = dict(pal)
@@ -57,6 +78,7 @@ def apply_custom(pal: dict, accent: str = "", text: str = "", corners: str = "so
         if p.get("tabs"):
             p["nav_active_fg"] = shade(accent, -0.35)
     if valid_hex(text):
+        text = readable(text, (p["bg"], p["surface"]))        # una letra casi invisible no ayuda a nadie
         p["text"] = text
         p["muted"] = mix(text, p["bg"], 0.45)
     f = CORNERS.get(corners, 1.0)

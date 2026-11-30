@@ -13,6 +13,7 @@ from ..core.config import Settings
 from ..core.session import tcp_probe
 from ..core.validators import ValidationError, validate_host, validate_port, validate_student_id
 from . import theme
+from .hud import HudScene
 from .widgets import (Card, Msg, DonutGauge, PastelTile, Pill, Sparkline, eyebrow, fill_table, fmt_bytes, fmt_uptime, make_table, muted,
                       run_async)
 
@@ -77,6 +78,8 @@ class DashboardPage(Page):
     def __init__(self, state, nav=None):
         super().__init__(state, nav)
         self.hero("Bienvenido a NODORA", "Aquí tienes el estado de tu sistema.")
+        self.hud = HudScene()
+        self.col.addWidget(self.hud)
         dev = Card()
         row = QHBoxLayout()
         icon = QLabel("🖥")
@@ -163,12 +166,14 @@ class DashboardPage(Page):
             self.name.setText(sysi.get("hostname") or "BOSGAME")
             self.sub.setText(f"{sysi.get('os') or st.session.os_kind.capitalize()} · {sysi.get('cpu') or ''}".strip(" ·"))
             self.pill.set(f"Conectado por SSH", "ok")
+            self.hud.host = self.name.text()
             self.ip[1].setText(st.cfg.host)
             self.ip[2].setText(f"Puerto {st.cfg.port} · {st.cfg.username}")
             self.who[1].setText(st.cfg.student_id or "—")
             self.who[2].setText(st.cfg.student_name or "Sin identificar")
         else:
             self.pill.set("Desconectado", "err")
+            self.hud.set_idle()
             self.sub.setText("Sin conexión")
             for k in (self.ip, self.up, self.who):
                 k[1].setText("—")
@@ -177,21 +182,25 @@ class DashboardPage(Page):
 
     def on_sample(self, s):
         if "cpu" in s:
+            self.hud.set_cpu(s["cpu"])
             self.cpu_n.setText(f"{s['cpu']:.0f}%")
             self.cpu_s.setText(f"{(getattr(self.state, 'sysinfo', {}) or {}).get('threads') or '?'} hilos lógicos")
             self.cpu_chart[1].push(s["cpu"])
         if "ram" in s:
             r = s["ram"]
+            self.hud.set_ram(r["used"], r["total"])
             self.ram_n.setText(fmt_bytes(r["used"]))
             self.ram_s.setText(f"{fmt_bytes(r['free'])} disponibles de {fmt_bytes(r['total'])}")
             self.ram_chart[1].push(100 * r["used"] / r["total"] if r["total"] else 0)
         if s.get("disks"):
+            self.hud.set_disks([(x["name"], 100 * x["used"] / x["size"]) for x in s["disks"] if x.get("size")])
             d = s["disks"][0]
             self.dsk_n.setText(fmt_bytes(d["used"]))
             self.dsk_s.setText(f"{fmt_bytes(d['free'])} libres de {fmt_bytes(d['size'])} ({d['name']})")
             self.dsk_bar[1].setValue(int(100 * d["used"] / d["size"]) if d["size"] else 0)
         up = (getattr(self.state, "sysinfo", {}) or {}).get("uptime_s")
         self.up[1].setText(fmt_uptime(up))
+        self.hud.uptime = fmt_uptime(up)
 
     def refresh_activity(self):
         rows = self.state.log.all_rows()[-8:][::-1]

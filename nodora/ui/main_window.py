@@ -13,10 +13,11 @@ from .pages_a import ConnectionPage, DashboardPage, MonitorPage
 from .pages_b import FilesPage, NetworkPage
 from .pages_c import HistoryPage, SettingsPage
 from .pages_d import TrafficPage
+from .pages_e import ControlPage
 from .state import AppState
 from .widgets import Pill, elevate, muted, run_async
 
-NAV = [("Panel principal", "dash"), ("Conexión SSH", "ssh"), ("Monitoreo", "monitor"), ("Red y servicios", "network"),
+NAV = [("Panel principal", "dash"), ("Centro de control", "control"), ("Conexión SSH", "ssh"), ("Monitoreo", "monitor"), ("Red y servicios", "network"),
        ("Tráfico de red", "traffic"), ("Archivos y mantenimiento", "files"), ("Historial e informes", "history"),
        ("Configuración", "settings")]
 
@@ -136,17 +137,17 @@ class MainWindow(QMainWindow):
         h.addLayout(right, 1)
 
         s = state
-        self.pages = [DashboardPage(s), ConnectionPage(s), MonitorPage(s), NetworkPage(s), TrafficPage(s), FilesPage(s),
+        self.pages = [DashboardPage(s), ControlPage(s), ConnectionPage(s), MonitorPage(s), NetworkPage(s), TrafficPage(s), FilesPage(s),
                       HistoryPage(s), SettingsPage(s)]
         for p in self.pages:
             self.stack.addWidget(p)
         self.group.idClicked.connect(self.stack.setCurrentIndex)
         self.stack.currentChanged.connect(self._page_changed)
         self.buttons[0].setChecked(True)
-        self.pages[0].goto_history.connect(lambda: self.go(6))
-        self.pages[1].connection_changed.connect(self._connection)
+        self.pages[0].goto_history.connect(lambda: self.go(7))
+        self.pages[2].connection_changed.connect(self._connection)
         self._theme_applied = state.cfg.style_key()
-        self.pages[7].theme_changed.connect(self._theme_changed)
+        self.pages[8].theme_changed.connect(self._theme_changed)
         s.identity_changed.connect(self._refresh_top)
         s.hostkey_request.connect(self._hostkey)
         s.sample.connect(lambda d: [p.on_sample(d) for p in self.pages])
@@ -183,7 +184,7 @@ class MainWindow(QMainWindow):
         pg = self.pages[i]
         if hasattr(pg, "refresh_activity"):
             pg.refresh_activity()
-        if hasattr(pg, "reload") and i == 5:
+        if hasattr(pg, "reload") and i == 6:
             pg.reload()
         if hasattr(pg, "refresh_labels"):
             pg.refresh_labels()
@@ -250,7 +251,7 @@ class MainWindow(QMainWindow):
             if s.session and not s.session.client.get_transport().is_active():
                 s.disconnect_remote(quiet=True)
                 self._connection(False)
-                self.pages[1].status.setText("✖ Se perdió la sesión remota: " + m)
+                self.pages[2].status.setText("✖ Se perdió la sesión remota: " + m)
 
         run_async(job, done, err)
 

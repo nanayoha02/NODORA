@@ -40,8 +40,11 @@ class HistoryPage(Page):
         self.hero("La historia de tu sistema.", "Consulta conexiones, acciones y eventos de NODORA.")
         c = Card("Actividad de los últimos 7 días")
         lg = QHBoxLayout()
-        lg.addWidget(Pill("Conexiones", "warn"))
-        lg.addWidget(Pill("Transferencias", "ok"))
+        pal = theme.palette()
+        for txt, key in (("Conexiones", "accent"), ("Transferencias", "chart2")):      # mismos colores que las barras
+            tag = QLabel("● " + txt)
+            tag.setStyleSheet(f"color: {pal[key]}; font-weight: 600;")
+            lg.addWidget(tag)
         lg.addStretch()
         c.addl(lg)
         self.chart = BarChart()

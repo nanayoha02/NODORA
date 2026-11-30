@@ -403,3 +403,55 @@ def test_port_drill_close_verify_and_guards(env, monkeypatch):
 def tcp_probe_ok(port):
     from nodora.core.session import tcp_probe
     return tcp_probe("127.0.0.1", port, 0.3) == "abierto"
+
+
+def test_style_math_and_settings_sanitize(tmp_path, monkeypatch):
+    from nodora.core import style_math as sm
+    from nodora.core.config import Settings
+    assert sm.valid_hex("#A3E635") and not sm.valid_hex("A3E635") and not sm.valid_hex("#GGGGGG") and not sm.valid_hex(None)
+    assert sm.contrast_fg("#000000") == "#FFFFFF" and sm.contrast_fg("#FFFFFF") == "#111111"
+    assert sm.contrast_fg("#A3E635") == "#111111" and sm.contrast_fg("#3547A8") == "#FFFFFF"
+    assert sm.mix("#000000", "#FFFFFF", 0.5) == "#808080" and sm.shade("#808080", 1) == "#FFFFFF" and sm.shade("#808080", -1) == "#000000"
+    from nodora.ui import theme
+    base = theme.THEMES["night"]
+    p = sm.apply_custom(base, accent="#F59E0B", text="#FFEEDD", corners="round")
+    assert p["accent"] == "#F59E0B" and p["primary_bg"] == "#F59E0B" and p["primary_fg"] == "#111111" and p["text"] == "#FFEEDD"
+    assert p["radius"] == int(round(base["radius"] * 1.5)) and base["accent"] != "#F59E0B"        # no muta la paleta original
+    assert sm.apply_custom(base, accent="rojo", text="xx")["accent"] == base["accent"]              # valores inválidos se ignoran
+    assert sm.apply_custom(base, corners="square")["btn_r"] >= 2
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    s = Settings()
+    s.custom_accent, s.custom_text, s.font_family, s.font_size, s.corners = "red", "#12", "Comic", 99, "x"
+    s.sanitize_style()
+    assert (s.custom_accent, s.custom_text, s.font_family, s.font_size, s.corners) == ("", "", "", 18, "soft")
+    k = s.style_key()
+    s.theme = "lime"
+    assert s.style_key() != k
+    s.custom_accent = "#A3E635"
+    s.save()
+    assert Settings.load().custom_accent == "#A3E635"
+
+
+def test_custom_text_is_made_readable():
+    from nodora.core import style_math as sm
+    from nodora.ui import theme
+    base = theme.THEMES["plum"]
+    p = sm.apply_custom(base, text="#7E55E6")                     # violeta sobre ciruela: ilegible
+    for bg in (base["bg"], base["surface"]):
+        assert sm.contrast_ratio(p["text"], bg) >= 4.5
+    assert sm.apply_custom(base, text="#FFFFFF")["text"] == "#FFFFFF"      # un color legible no se toca
+    light = theme.THEMES["ios"]
+    q = sm.apply_custom(light, text="#FFFF00")                     # amarillo sobre claro: se oscurece
+    assert sm.contrast_ratio(q["text"], light["bg"]) >= 4.5
+    assert sm.contrast_ratio("#000000", "#FFFFFF") > 20
+
+
+def test_windows_parsers_tolerate_null_results():
+    """PowerShell sin permisos devuelve `[null]`: los parsers deben dar listas vacías, no fallar."""
+    from nodora.core.profiles import WindowsProfile
+    w = WindowsProfile()
+    assert w.parse_net_counters("[null]") == {}
+    assert w.parse_connections("[null]") == []
+    assert w.parse_processes("[null]") == []
+    assert w.parse_net_counters('[{"name":"Wi-Fi","rx":10,"tx":5},null]') == {"Wi-Fi": (10, 5)}
+    assert "ESTAB" in w.connections().display and "GetIPv4Statistics" in w.net_counters().display

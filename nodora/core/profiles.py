@@ -34,9 +34,10 @@ def _json(text: str):
 
 
 def _as_list(x):
+    """Lista de elementos reales: PowerShell devuelve `[null]` cuando una consulta no da resultados (p. ej. sin permisos)."""
     if x is None:
         return []
-    return x if isinstance(x, list) else [x]
+    return [i for i in x if i is not None] if isinstance(x, list) else [x]
 
 
 # ======================================================================= Windows
@@ -49,13 +50,21 @@ class WindowsProfile:
         return Cmd(script, ps_encode(script))
 
     def sysinfo(self) -> Cmd:
+        # CIM puede estar bloqueado para cuentas estándar: cada dato tiene alternativa que no usa WMI
         return self._c(
-            "$os=Get-CimInstance Win32_OperatingSystem;$cs=Get-CimInstance Win32_ComputerSystem;"
-            "$cpu=Get-CimInstance Win32_Processor|Select-Object -First 1;"
-            "[pscustomobject]@{hostname=$env:COMPUTERNAME;os=$os.Caption;version=$os.Version;"
-            "build=$os.BuildNumber;arch=$os.OSArchitecture;cpu=$cpu.Name.Trim();cores=$cpu.NumberOfCores;"
-            "threads=$cpu.NumberOfLogicalProcessors;ram_total=[int64]$cs.TotalPhysicalMemory;"
-            "uptime_s=[int]((Get-Date)-$os.LastBootUpTime).TotalSeconds}|ConvertTo-Json -Compress")
+            "$e='SilentlyContinue';$os=Get-CimInstance Win32_OperatingSystem -ErrorAction $e;"
+            "$cs=Get-CimInstance Win32_ComputerSystem -ErrorAction $e;"
+            "$cpu=Get-CimInstance Win32_Processor -ErrorAction $e|Select-Object -First 1;"
+            "$up=if($os){[int]((Get-Date)-$os.LastBootUpTime).TotalSeconds}else{[int]([math]::Abs([Environment]::TickCount)/1000)};"
+            "[pscustomobject]@{hostname=$env:COMPUTERNAME;"
+            "os=$(if($os){$os.Caption}else{[Environment]::OSVersion.VersionString});"
+            "version=$(if($os){$os.Version}else{[string][Environment]::OSVersion.Version});"
+            "build=$(if($os){$os.BuildNumber}else{[Environment]::OSVersion.Version.Build});"
+            "arch=$(if($os){$os.OSArchitecture}else{$env:PROCESSOR_ARCHITECTURE});"
+            "cpu=$(if($cpu){$cpu.Name.Trim()}else{$env:PROCESSOR_IDENTIFIER});"
+            "cores=$(if($cpu){$cpu.NumberOfCores}else{$null});"
+            "threads=$(if($cpu){$cpu.NumberOfLogicalProcessors}else{[Environment]::ProcessorCount});"
+            "ram_total=$(if($cs){[int64]$cs.TotalPhysicalMemory}else{0});uptime_s=$up}|ConvertTo-Json -Compress")
 
     def parse_sysinfo(self, out: str) -> dict:
         d = _json(out)
@@ -65,27 +74,45 @@ class WindowsProfile:
                 "ram_total": d.get("ram_total"), "uptime_s": d.get("uptime_s")}
 
     def cpu(self) -> Cmd:
-        # Dos lecturas separadas 1 s: intervalo de medición definido, independiente del idioma
+        # Dos lecturas separadas 1 s. Primero WMI; si no devuelve datos, el contador de rendimiento de .NET
+        # (nombres internos en inglés: no depende del idioma de Windows).
         return self._c(
-            "$q={(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\")"
-            ".PercentProcessorTime};$null=& $q;Start-Sleep -Seconds 1;& $q")
+            "$e='SilentlyContinue';$f=\"Name='_Total'\";"
+            "$g={(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter $f -ErrorAction $e).PercentProcessorTime};"
+            "$null=& $g;Start-Sleep -Seconds 1;$v=& $g;"
+            "if($null -eq $v){try{$pc=New-Object System.Diagnostics.PerformanceCounter('Processor','% Processor Time','_Total');"
+            "$null=$pc.NextValue();Start-Sleep -Seconds 1;$v=$pc.NextValue()}catch{}};"
+            "if($null -ne $v){[string]([math]::Round([double]$v,1))}")
 
     def parse_cpu(self, out: str) -> float:
-        return float(out.strip().splitlines()[-1].replace(",", "."))
+        lines = [l for l in out.strip().splitlines() if l.strip()]
+        if not lines:
+            raise ValueError("El equipo no devolvió el uso de CPU (¿la cuenta no tiene permiso para leer contadores? "
+                             "Pruebe con una cuenta administradora).")
+        return float(lines[-1].replace(",", "."))
 
     def ram(self) -> Cmd:
-        return self._c("$o=Get-CimInstance Win32_OperatingSystem;"
-                       "[pscustomobject]@{total=[int64]$o.TotalVisibleMemorySize*1024;"
-                       "free=[int64]$o.FreePhysicalMemory*1024}|ConvertTo-Json -Compress")
+        return self._c("$o=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue;"
+                       "if($o){$t=[int64]$o.TotalVisibleMemorySize*1024;$f=[int64]$o.FreePhysicalMemory*1024}"
+                       "else{Add-Type -AssemblyName Microsoft.VisualBasic;"
+                       "$c=New-Object Microsoft.VisualBasic.Devices.ComputerInfo;"
+                       "$t=[int64]$c.TotalPhysicalMemory;$f=[int64]$c.AvailablePhysicalMemory};"
+                       "[pscustomobject]@{total=$t;free=$f}|ConvertTo-Json -Compress")
 
     def parse_ram(self, out: str) -> dict:
         d = _json(out)
+        if not d or int(d.get("total") or 0) <= 0:
+            raise ValueError("El equipo no devolvió datos de memoria.")
         return {"total": int(d["total"]), "free": int(d["free"]), "used": int(d["total"]) - int(d["free"])}
 
     def disks(self) -> Cmd:
-        return self._c("$r=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|ForEach-Object{"
+        return self._c("$r=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue|ForEach-Object{"
                        "[pscustomobject]@{name=$_.DeviceID;label=$_.VolumeName;size=[int64]$_.Size;"
-                       "free=[int64]$_.FreeSpace}};ConvertTo-Json -InputObject @($r) -Compress")
+                       "free=[int64]$_.FreeSpace}});"
+                       "if($r.Count -eq 0){$r=@([System.IO.DriveInfo]::GetDrives()|Where-Object{$_.DriveType -eq 'Fixed' -and $_.IsReady}|"
+                       "ForEach-Object{[pscustomobject]@{name=$_.Name.TrimEnd('\\');label=$_.VolumeLabel;"
+                       "size=[int64]$_.TotalSize;free=[int64]$_.AvailableFreeSpace}})};"
+                       "ConvertTo-Json -InputObject @($r) -Compress")
 
     def parse_disks(self, out: str) -> list[dict]:
         return [{"name": d["name"], "label": d.get("label") or "", "size": int(d["size"] or 0),
@@ -195,18 +222,32 @@ class WindowsProfile:
 
     # ---- tráfico y captura (acciones 26 y 27)
     def net_counters(self) -> Cmd:
-        return self._c("$r=Get-NetAdapterStatistics|ForEach-Object{[pscustomobject]@{name=$_.Name;"
-                       "rx=[int64]$_.ReceivedBytes;tx=[int64]$_.SentBytes}};"
+        # Get-NetAdapterStatistics suele exigir administrador; .NET da los mismos contadores a cualquier cuenta
+        return self._c("$r=@(Get-NetAdapterStatistics -ErrorAction SilentlyContinue|ForEach-Object{[pscustomobject]@{name=$_.Name;"
+                       "rx=[int64]$_.ReceivedBytes;tx=[int64]$_.SentBytes}});"
+                       "if($r.Count -eq 0){$r=@([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()|"
+                       "Where-Object{$_.OperationalStatus -eq 'Up'}|ForEach-Object{$s=$_.GetIPv4Statistics();"
+                       "[pscustomobject]@{name=$_.Name;rx=[int64]$s.BytesReceived;tx=[int64]$s.BytesSent}})};"
                        "ConvertTo-Json -InputObject @($r) -Compress")
 
     def parse_net_counters(self, out: str) -> dict:
         return {n["name"]: (int(n["rx"] or 0), int(n["tx"] or 0)) for n in _as_list(_json(out))}
 
     def connections(self) -> Cmd:
-        return self._c("$r=Get-NetTCPConnection -State Established|ForEach-Object{"
-                       "$p=Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue;[pscustomobject]@{"
-                       "laddr=$_.LocalAddress;lport=$_.LocalPort;raddr=$_.RemoteAddress;rport=$_.RemotePort;"
-                       "pid=$_.OwningProcess;process=$p.ProcessName}};ConvertTo-Json -InputObject @($r) -Compress")
+        # Get-NetTCPConnection puede no devolver nada sin permisos: alternativa con netstat (el estado se detecta
+        # por el prefijo «ESTAB», que cubre ESTABLISHED y ESTABLECIDO según el idioma de Windows)
+        return self._c(
+            "$r=@(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue|ForEach-Object{"
+            "$p=Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue;[pscustomobject]@{"
+            "laddr=$_.LocalAddress;lport=$_.LocalPort;raddr=$_.RemoteAddress;rport=$_.RemotePort;"
+            "pid=$_.OwningProcess;process=$p.ProcessName}});"
+            "if($r.Count -eq 0){$r=@(netstat -ano -p tcp|ForEach-Object{$t=($_.Trim() -split '\\s+');"
+            "if($t.Count -eq 5 -and $t[0] -eq 'TCP' -and $t[3] -match '^ESTAB'){"
+            "$l=$t[1];$m=$t[2];$li=$l.LastIndexOf(':');$mi=$m.LastIndexOf(':');$id=[int]$t[4];"
+            "$p=Get-Process -Id $id -ErrorAction SilentlyContinue;"
+            "[pscustomobject]@{laddr=$l.Substring(0,$li).Trim('[',']');lport=[int]$l.Substring($li+1);"
+            "raddr=$m.Substring(0,$mi).Trim('[',']');rport=[int]$m.Substring($mi+1);pid=$id;process=$p.ProcessName}}})};"
+            "ConvertTo-Json -InputObject @($r) -Compress")
 
     def parse_connections(self, out: str) -> list[dict]:
         return [{"local": f"{c['laddr']}:{c['lport']}", "remote": f"{c['raddr']}:{c['rport']}",

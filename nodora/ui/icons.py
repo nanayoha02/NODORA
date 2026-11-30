@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 
 
 def _pts(*xy):
@@ -12,6 +12,12 @@ def _pts(*xy):
 def _dash(p):
     for x, y in ((3.5, 3.5), (13.5, 3.5), (3.5, 13.5), (13.5, 13.5)):
         p.drawRoundedRect(QRectF(x, y, 7, 7), 2, 2)
+
+
+def _control(p):
+    p.drawPolygon(QPolygonF(_pts((12, 3.5), (21, 8.5), (12, 13.5), (3, 8.5))))
+    p.drawPolyline(_pts((3, 12.5), (12, 17.5), (21, 12.5)))
+    p.drawPolyline(_pts((3, 16), (12, 21), (21, 16)))
 
 
 def _ssh(p):
@@ -58,7 +64,7 @@ def _settings(p):
         p.setBrush(Qt.NoBrush)
 
 
-DRAW = {"dash": _dash, "ssh": _ssh, "monitor": _monitor, "network": _network, "traffic": _traffic,
+DRAW = {"dash": _dash, "control": _control, "ssh": _ssh, "monitor": _monitor, "network": _network, "traffic": _traffic,
         "files": _files, "history": _history, "settings": _settings}
 
 

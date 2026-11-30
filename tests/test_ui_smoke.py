@@ -201,7 +201,7 @@ def test_traffic_page_live_and_capture(ui, state, monkeypatch, tmp_path):
 
 def test_plum_theme_and_rail_mainwindow(ui, state):
     from nodora.ui import theme
-    for name in ("plum", "light", "dark", "system"):
+    for name in ("plum", "light", "dark", "system", "lime", "night", "ios", "sage", "plush", "smart"):
         pal = theme.set_theme(name, system_is_dark=True)
         assert "QPushButton#primary" in theme.stylesheet()
         assert pal["backdrop"] and len(pal["pastel"]) == 3
@@ -210,7 +210,7 @@ def test_plum_theme_and_rail_mainwindow(ui, state):
     state.sample = state.hostkey_request = _S()
     ui.mw.run_async = lambda fn, ok=None, err=None: (ok(fn()) if ok else fn())
     w = ui.mw.MainWindow(state)
-    assert w.rail and len(w.buttons) == len(ui.mw.NAV) == len(w.pages) == 8
+    assert w.rail and len(w.buttons) == len(ui.mw.NAV) == len(w.pages) == 9
     w._refresh_top()
     theme.set_theme("light")
     w2 = ui.mw.MainWindow(state)

@@ -5,14 +5,15 @@ import os
 import threading
 import time
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSpinBox)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSpinBox, QVBoxLayout)
 
 from ..core.validators import ValidationError
 from ..ops import traffic
 from .pages_a import Page
 from .orb import NetworkOrb
+from .orb_math import KINDS, SpikeDetector, split_endpoint
 from .widgets import Card, Msg, RateChart, eyebrow, fill_table, fmt_bytes, fmt_rate, make_table, muted, run_async
 
 MAX_ROWS = 1000
@@ -31,10 +32,46 @@ class TrafficPage(Page):
 
         # ---- red viva: animación alimentada con el tráfico y las conexiones reales
         vivo = Card("Red viva", "El anillo se acelera y se deforma con los bytes/s reales; los nodos son las conexiones TCP reales de BOSGAME", shadow=False)
+        fl = QHBoxLayout()
+        self.f_kind = QComboBox()
+        self.f_kind.addItem("Todos los tipos", "")
+        for k, lbl in KINDS:
+            self.f_kind.addItem(lbl, k)
+        self.f_text = QLineEdit()
+        self.f_text.setPlaceholderText("Filtrar por proceso, IP, puerto o PID")
+        self.f_alerts = QCheckBox("Alertas")
+        self.f_alerts.setChecked(True)
+        fl.addWidget(self.f_kind)
+        fl.addWidget(self.f_text, 1)
+        fl.addWidget(self.f_alerts)
+        vivo.addl(fl)
         self.orb = NetworkOrb()
         vivo.add(self.orb)
+        self.alert_lbl = muted("Alertas: aquí aparecerán las conexiones nuevas y los picos de tráfico.")
+        vivo.add(self.alert_lbl)
+        self._alert_log: list[str] = []
+        self.spike_rx, self.spike_tx = SpikeDetector(), SpikeDetector()
+        # detalle del nodo elegido (clic)
+        self.detail = QFrame()
+        self.detail.setObjectName("card")
+        dl = QVBoxLayout(self.detail)
+        self.detail_txt = QLabel("")
+        self.detail_txt.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        dr = QHBoxLayout()
+        self.b_dcap = QPushButton("Capturar solo su tráfico")
+        self.b_dcap.setObjectName("primary")
+        self.b_dcopy = QPushButton("Copiar IP:puerto")
+        self.b_dclose = QPushButton("Cerrar detalle")
+        for b in (self.b_dcap, self.b_dcopy, self.b_dclose):
+            dr.addWidget(b)
+        dr.addStretch()
+        dl.addWidget(self.detail_txt)
+        dl.addLayout(dr)
+        self.detail.hide()
+        vivo.add(self.detail)
         self.col.addWidget(vivo)
         self._ticks = 0
+        self._node = None
 
         # ---- en vivo (26)
         live = Card("Tráfico en vivo", "Acción 26 · bytes por segundo calculados con el tiempo real entre lecturas")
@@ -135,6 +172,51 @@ class TrafficPage(Page):
         self.b_wire.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.last_local)))
         self.b_folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self.last_local))))
         self.flt.textChanged.connect(self._filter)
+        self.f_kind.currentIndexChanged.connect(self._orb_filter)
+        self.f_text.textChanged.connect(self._orb_filter)
+        self.f_alerts.toggled.connect(lambda on: setattr(self.orb, "alerts_on", on))
+        self.orb.alert.connect(self._on_alert)
+        self.orb.node_clicked.connect(self._node_clicked)
+        self.b_dcap.clicked.connect(self._node_capture)
+        self.b_dcopy.clicked.connect(self._node_copy)
+        self.b_dclose.clicked.connect(self._node_close)
+
+    # ---- red viva: filtros, alertas y detalle
+    def _orb_filter(self):
+        self.orb.set_filter(self.f_kind.currentData() or "", self.f_text.text())
+
+    def _on_alert(self, msg: str):
+        self._alert_log = ([f"{time.strftime('%H:%M:%S')}  {msg}"] + self._alert_log)[:3]
+        self.alert_lbl.setText("⚠ " + "   ·   ".join(self._alert_log))
+
+    def _node_clicked(self, n: dict):
+        self._node = n
+        host, port = split_endpoint(n["remote"])
+        kind = dict(KINDS).get(n["kind"], n["kind"])
+        self.detail_txt.setText(
+            f"<b>{n['process'] or 'Proceso desconocido'}</b> (PID {n['pid'] or '—'})<br>"
+            f"Remoto: {n['remote']} · Local: {n['local']}<br>Tipo: {kind}")
+        self.detail.show()
+
+    def _node_capture(self):
+        if not self._node:
+            return
+        host, port = split_endpoint(self._node["remote"])
+        self.proto.setCurrentIndex(max(0, self.proto.findData("tcp")))
+        self.host.setText(host)
+        self.port.setText(port if port.isdigit() else "")
+        self.cap_status.setText(f"Filtro listo para {host}:{port}. Pulsa «Capturar» (requiere administrador en BOSGAME).")
+        self.ensureWidgetVisible(self.b_cap)
+
+    def _node_copy(self):
+        if self._node:
+            QApplication.clipboard().setText(self._node["remote"])
+            self.alert_lbl.setText(f"Copiado: {self._node['remote']}")
+
+    def _node_close(self):
+        self.detail.hide()
+        self._node = None
+        self.orb.clear_selection()
 
     # ---- en vivo
     def _toggle(self):
@@ -146,6 +228,8 @@ class TrafficPage(Page):
         if not self.lab():
             return
         self.mon.reset()
+        self.spike_rx.reset()
+        self.spike_tx.reset()
         self.chart.clear()
         self._ticks = 0
         self.timer.start(1000)
@@ -184,6 +268,9 @@ class TrafficPage(Page):
             r = self.mon.update(counters, t, self.iface.currentData() or "")
             if r:
                 self.orb.set_rates(r.rx_bps, r.tx_bps)
+                if self.f_alerts.isChecked() and (self.spike_rx.update(r.rx_bps) | self.spike_tx.update(r.tx_bps)):
+                    self.orb.spike()
+                    self._on_alert(f"Pico de tráfico: ↓ {fmt_rate(r.rx_bps)} · ↑ {fmt_rate(r.tx_bps)}")
                 self.chart.push(r.rx_bps, r.tx_bps)
                 self.n_rx.setText(f"↓ {fmt_rate(r.rx_bps)}")
                 self.n_tx.setText(f"↑ {fmt_rate(r.tx_bps)}")
