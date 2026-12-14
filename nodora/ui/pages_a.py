@@ -218,6 +218,10 @@ class ConnectionPage(Page):
         c = Card("Configuración de conexión", "Acción 1 · Los datos se guardan en tu equipo, nunca en el código.")
         f = QFormLayout()
         f.setLabelAlignment(Qt.AlignLeft)
+        self.mode = QComboBox()
+        self.mode.addItems(["PowerShell Remoting + SMB · laboratorio", "SSH · todas las funciones", "Carpeta compartida (SMB) · solo archivos"])
+        self.share = QLineEdit()
+        self.share.setPlaceholderText("Nombre del recurso compartido, p. ej.: pilotosmb")
         self.host, self.port, self.user = QLineEdit(), QSpinBox(), QLineEdit()
         self.port.setRange(1, 65535)
         self.method = QComboBox()
@@ -235,13 +239,19 @@ class ConnectionPage(Page):
         self.keyw = QWidget()
         self.keyw.setLayout(keyrow)
         keyrow.setContentsMargins(0, 0, 0, 0)
+        self.form = f
+        f.addRow("Modo de conexión", self.mode)
         f.addRow("Dirección IP o hostname", self.host)
-        f.addRow("Puerto SSH", self.port)
+        f.addRow("Carpeta compartida", self.share)
+        f.addRow("Puerto (WinRM 5985 · SSH 22)", self.port)
         f.addRow("Nombre de usuario", self.user)
         f.addRow("Método de autenticación", self.method)
         f.addRow("Contraseña / frase de clave", self.pw)
         f.addRow("Clave privada", self.keyw)
         c.addl(f)
+        self.mode_note = muted("")
+        self.mode_note.setWordWrap(True)
+        c.add(self.mode_note)
         btns = QHBoxLayout()
         self.b_connect = QPushButton("Conectar")
         self.b_connect.setObjectName("primary")
@@ -280,6 +290,7 @@ class ConnectionPage(Page):
         self.col.addWidget(ident)
         self.col.addStretch()
 
+        self.mode.currentIndexChanged.connect(self._method_changed)
         self.method.currentIndexChanged.connect(self._method_changed)
         self.b_connect.clicked.connect(self.connect_)
         self.b_disc.clicked.connect(self.disconnect_)
@@ -292,6 +303,8 @@ class ConnectionPage(Page):
 
     def load(self):
         c = self.state.cfg
+        self.mode.setCurrentIndex({"psrp": 0, "ssh": 1, "smb": 2}.get(c.conn_mode, 0))
+        self.share.setText(c.smb_share)
         self.host.setText(c.host)
         self.port.setValue(c.port)
         self.user.setText(c.username)
@@ -303,7 +316,28 @@ class ConnectionPage(Page):
         self._method_changed()
 
     def _method_changed(self):
-        self.keyw.setVisible(self.method.currentIndex() == 1)
+        m = self.mode.currentIndex()       # 0 PSRP+SMB · 1 SSH · 2 solo SMB
+        psrp, ssh, smb = m == 0, m == 1, m == 2
+        f = self.form
+        f.setRowVisible(self.share, psrp or smb)
+        f.setRowVisible(self.port, psrp or ssh)
+        f.setRowVisible(self.method, ssh)
+        f.setRowVisible(self.keyw, ssh and self.method.currentIndex() == 1)
+        f.labelForField(self.pw).setText("Contraseña (opcional)" if smb else "Contraseña / frase de clave" if ssh else "Contraseña")
+        self.pw.setPlaceholderText("Vacía = usar la sesión de Windows" if smb else
+                                   "Solo se mantiene en memoria · nunca se guarda ni se registra")
+        if psrp and self.port.value() == 22:
+            self.port.setValue(5985)
+        if ssh and self.port.value() == 5985:
+            self.port.setValue(22)
+        self.mode_note.setText(
+            "Método del laboratorio: PowerShell Remoting sobre WinRM (puerto 5985, NTLM/Negotiate con cifrado) "
+            "para las consultas y SMB (puerto 445) para los archivos. Use el usuario BOSGAME-SRV\\Semestral; "
+            "la contraseña se pide aquí y no se guarda." if psrp else
+            "Modo limitado: usa la carpeta compartida de Windows (puerto 445). Funcionan identidad, carpeta "
+            "personal, archivos, copias, respaldos y restauración, limpieza, historial e informe. Monitoreo, "
+            "servicios, red y captura necesitan PSRP o SSH. Si ya abre la carpeta en el Explorador, deje usuario "
+            "y contraseña vacíos." if smb else "")
 
     def _pick_key(self):
         p, _ = QFileDialog.getOpenFileName(self, "Clave privada SSH")
@@ -313,6 +347,8 @@ class ConnectionPage(Page):
     def _read_form(self) -> bool:
         try:
             c = self.state.cfg
+            c.conn_mode = ("psrp", "ssh", "smb")[self.mode.currentIndex()]
+            c.smb_share = self.share.text().strip().strip("\\/")
             c.host = validate_host(self.host.text())
             c.port = validate_port(self.port.value())
             c.username = self.user.text().strip()
@@ -333,6 +369,8 @@ class ConnectionPage(Page):
             return
         self.status.setText("Probando…")
         host, port = self.state.cfg.host, self.state.cfg.port
+        if self.state.cfg.conn_mode == "smb":
+            port = 445
 
         def job():
             t0 = time.perf_counter()
@@ -342,7 +380,7 @@ class ConnectionPage(Page):
         def done(res):
             st, ms = res
             self.status.setText({"abierto": f"✔ {host}:{port} acepta conexiones ({ms} ms). Falta autenticar.",
-                                 "rechazado": f"✖ {host}:{port} rechazó la conexión: el servidor SSH no está activo en ese puerto.",
+                                 "rechazado": f"✖ {host}:{port} rechazó la conexión: el servicio no está activo en ese puerto.",
                                  "sin respuesta": f"✖ Sin respuesta de {host}:{port}. Un firewall o un equipo apagado dan este resultado; no es concluyente."}[st])
         run_async(job, done)
 

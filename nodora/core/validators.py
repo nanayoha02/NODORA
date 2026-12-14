@@ -77,6 +77,25 @@ def validate_port_range(text: str) -> tuple[int, int]:
     return a, b
 
 
+def parse_ports(text: str) -> list[int]:
+    """Acepta una lista y/o rangos: '445,5985,18080', '8000-8010', '445, 8000-8003'. Devuelve puertos únicos ordenados."""
+    t = (text or "").strip()
+    if not t:
+        raise ValidationError("Indique los puertos autorizados. Ejemplo: 445,5985,18080.")
+    out: set[int] = set()
+    for part in t.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        a, b = validate_port_range(part)
+        out.update(range(a, b + 1))
+    if not out:
+        raise ValidationError("Indique los puertos autorizados. Ejemplo: 445,5985,18080.")
+    if len(out) > 1025:
+        raise ValidationError("La lista autorizada no puede superar 1025 puertos.")
+    return sorted(out)
+
+
 def validate_name(value: str) -> str:
     """Nombre de archivo o subcarpeta simple (sin separadores)."""
     v = (value or "").strip()

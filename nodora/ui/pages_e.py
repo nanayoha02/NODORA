@@ -54,7 +54,7 @@ class ControlPage(Page):
     # ---- ciclo de vida
     def showEvent(self, e):
         super().showEvent(e)
-        if self.state.lab and not self.timer.isActive():
+        if self.state.lab and not self.state.files_only and not self.timer.isActive():
             self.mon.reset()
             self._ticks = 0
             self.timer.start(1000)
@@ -90,7 +90,7 @@ class ControlPage(Page):
     # ---- sondeo propio (red, procesos, conexiones)
     def _tick(self):
         lab = self.state.lab
-        if not lab or self._busy:
+        if not lab or self._busy or self.state.files_only:
             return
         self._busy = True
         self._ticks += 1

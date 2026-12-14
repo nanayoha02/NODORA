@@ -242,7 +242,7 @@ class TrafficPage(Page):
 
     def _tick(self):
         lab = self.state.lab
-        if not lab or self._busy:
+        if not lab or self._busy or self.state.files_only:
             return
         self._busy = True
 

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox,
 from ..core import startup
 from ..core.config import APP_NAME, APP_VERSION
 from ..core.style_math import FONTS, contrast_fg
-from ..core.validators import ValidationError, safe_join, validate_port_range
+from ..core.validators import ValidationError, parse_ports, safe_join
 from . import theme
 from .pages_a import Page
 from .widgets import BarChart, Card, Msg, Pill, fill_table, make_table, muted, run_async
@@ -357,7 +357,7 @@ class SettingsPage(Page):
     def save(self):
         c = self.state.cfg
         try:
-            validate_port_range(self.rng.text())
+            parse_ports(self.rng.text())
         except ValidationError as e:
             self.msg.setText("✖ " + str(e))
             return

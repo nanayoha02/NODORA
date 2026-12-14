@@ -193,10 +193,18 @@ class MainWindow(QMainWindow):
     def _refresh_top(self):
         s = self.state
         self.lbl_student.setText(f"👤  <b>{s.who}</b>")
-        self.lbl_host.setText(f"🖥  <b>BOSGAME</b> · {s.cfg.host}:{s.cfg.port}"
-                              + (f" · {s.session.os_kind.capitalize()}" if s.session else ""))
-        if s.is_connected:
-            self.lbl_state.set("Conectado por SSH", "ok")
+        if s.cfg.conn_mode == "smb":
+            self.lbl_host.setText(f"🖥  <b>BOSGAME</b> · \\\\{s.cfg.host}\\{s.cfg.smb_share}")
+        elif s.cfg.conn_mode == "psrp":
+            self.lbl_host.setText(f"🖥  <b>BOSGAME</b> · {s.cfg.host}:{s.cfg.port} · WinRM")
+        else:
+            self.lbl_host.setText(f"🖥  <b>BOSGAME</b> · {s.cfg.host}:{s.cfg.port}"
+                                  + (f" · {s.session.os_kind.capitalize()}" if s.session else ""))
+        if s.is_connected and s.files_only:
+            self.lbl_state.set("Carpeta compartida · solo archivos", "warn")
+            self.side_status.set("" if self.rail else f"{s.cfg.host} (archivos)", "warn")
+        elif s.is_connected:
+            self.lbl_state.set("Conectado por PSRP + SMB" if s.cfg.conn_mode == "psrp" else "Conectado por SSH", "ok")
             self.side_status.set("" if self.rail else f"{s.cfg.host}", "ok")
         else:
             self.lbl_state.set("Desconectado", "err")
@@ -216,7 +224,7 @@ class MainWindow(QMainWindow):
     def _sample(self, first: bool = False):
         s = self.state
         lab = s.lab
-        if not lab or self._sampling:
+        if not lab or self._sampling or s.files_only:
             return
         self._sampling = True
 
@@ -248,7 +256,8 @@ class MainWindow(QMainWindow):
 
         def err(m):
             self._sampling = False
-            if s.session and not s.session.client.get_transport().is_active():
+            tr = getattr(getattr(s.session, "client", None), "get_transport", lambda: None)()
+            if s.session and tr is not None and not tr.is_active():
                 s.disconnect_remote(quiet=True)
                 self._connection(False)
                 self.pages[2].status.setText("✖ Se perdió la sesión remota: " + m)

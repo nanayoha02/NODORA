@@ -1,3 +1,5 @@
+> **IMPORTANTE:** el laboratorio usa **PowerShell Remoting (WinRM 5985) + SMB (445)**, no SSH. Para el semestral siga `docs/laboratorio_psrp.md`; lo que este documento diga de SSH aplica solo al modo opcional.
+
 # NODORA · Remote System Management
 
 Aplicación de escritorio para **Windows** que monitorea, administra y mantiene de forma remota el mini PC **BOSGAME**
@@ -32,7 +34,8 @@ New-NetFirewallRule -Name sshd -DisplayName "OpenSSH Server" -Enabled True -Dire
 ## 2. Instalación
 **Opción A · ejecutable:** ejecute `build_exe.bat` (necesita internet una vez). Resultado: `dist\NODORA\NODORA.exe`.
 **Opción B · desarrollo:** `run_dev.bat` (crea el entorno, instala dependencias y abre la app).
-Las pruebas automáticas (85) usan `sh` y herramientas Linux: ejecútelas en Linux o WSL con `python -m pytest tests -q`; no forman parte del build de Windows.
+**Opción C · instalada como aplicación:** después de `build_exe.bat`, ejecute `instalar_nodora.bat`: crea accesos directos en el Escritorio y en el menú Inicio y la registra en *Aplicaciones instaladas* (sin permisos de administrador). Se desinstala desde Windows; sus datos quedan en `%APPDATA%\NODORA`.
+Las pruebas automáticas (92) usan `sh` y herramientas Linux: ejecútelas en Linux o WSL con `python -m pytest tests -q`; no forman parte del build de Windows.
 
 ## 3. Primeros pasos
 1. **Conexión SSH** → IP de BOSGAME, puerto, usuario y contraseña (se mantiene solo en memoria) → *Guardar* → *Conectar*.
@@ -44,10 +47,12 @@ Las pruebas automáticas (85) usan `sh` y herramientas Linux: ejecútelas en Lin
 ## 4. Mapa de funciones
 | Sección | Acciones |
 |---|---|
+| Panel principal | resumen en vivo: cabina 3D con CPU, RAM, discos y tiempo activo reales (sin datos, queda en reposo) |
+| Centro de control | escena isométrica PC · router · BOSGAME · Internet con el tráfico real, rankings y gráficas |
 | Conexión SSH | 1 configurar · 2 identificar · 3 conectar/desconectar · 4 carpeta personal |
 | Monitoreo | 5 sistema · 6 CPU · 7 RAM · 8 almacenamiento · 9 procesos |
 | Red y servicios | 10 red · 11 conectividad · 12 puertos · 13 servicios · 14 servicio de práctica · 15 diagnóstico de puerto |
-| Tráfico de red | 26 gráfica en vivo (bytes/s por interfaz) y conexiones TCP · 27 captura de paquetes con tabla, resumen y descarga del `.pcap` para Wireshark |
+| Tráfico de red | «Red viva» interactiva (mouse, clic, filtros por tipo y alertas) · 26 gráfica en vivo (bytes/s por interfaz) y conexiones TCP · 27 captura de paquetes con tabla, resumen y descarga del `.pcap` para Wireshark |
 | Archivos y mantenimiento | 16 explorar · 17 subcarpeta · 18 enviar · 19 descargar · 20 copiar · 21 respaldo · 22 restauración · 23 temporales · 25 ruta revelada |
 | Historial e informes | 24 historial e informe (local + BOSGAME, sincroniza pendientes sin duplicar) |
 
@@ -93,11 +98,20 @@ Temas a dominar: cliente vs. equipo remoto, conectividad vs. autenticación, pue
 restauración, permisos y elevación en Windows, integridad por hash y diferencia entre operación solicitada y comprobada.
 
 ## 9. Entregables y matriz
-`docs/matriz_acciones.csv` (ábrala en Excel) trae las 25 acciones, las 2 de tráfico y las pruebas de aceptación; complete *Resultado obtenido*,
-*Evidencia* y *Estado* tras probar contra BOSGAME. Las capturas complementan los archivos conservados en `Evidencias`.
+| Entregable | Archivo |
+|---|---|
+| Matriz de acciones y pruebas de aceptación | `docs/matriz_acciones.csv` (ábrala en Excel; complete *Resultado obtenido*, *Evidencia* y *Estado*) |
+| Guía para probar las 25 acciones y los casos de falla | `docs/guia_pruebas.md` |
+| Manual de usuario | `docs/manual_usuario.md` |
+| Ficha del producto | `docs/ficha_producto.md` |
+| Esquema del informe y preguntas de la defensa | `docs/esquema_informe.md` |
+
+Las capturas complementan los archivos conservados en `Evidencias`.
 
 ## 10. Estilo visual
-Tema **Ciruela** (predeterminado): fondo ciruela sobre lavanda, tarjetas pastel con muesca superior, botones en píldora y barra lateral de iconos (el nombre de cada sección aparece al pasar el cursor). Se cambia en Configuración › Apariencia (Ciruela, Claro, Oscuro, Sistema); reinicie NODORA para aplicar la barra lateral. La tipografía usa Unbounded, Syne o Space Grotesk si están instaladas y, si no, Segoe UI.
+Nueve temas (Smart, Ciruela, Lima, Noche, iPhone, Salvia, Peluche, Claro y Oscuro) más «Sistema». El predeterminado es **Ciruela**. Se cambia en *Configuración › Apariencia*; la aplicación se reinicia para aplicar el cambio por completo.
+En *Personalizar estilo* se eligen el color de acento, el color y el tipo de letra, el tamaño y el redondeo de las esquinas; la app corrige automáticamente los colores de letra con poco contraste.
+Al abrir muestra una pantalla de carga con el logo. La cabina del Panel principal, el Centro de control y la «Red viva» se adaptan al tema activo.
 
 ## 11. Créditos y licencias
 Qt for Python / PySide6 (LGPL-3.0) · paramiko (LGPL-2.1) · Inter (SIL OFL 1.1, opcional). Logo e icono: logo oficial de NODORA (`assets/nodora_logo_full.png`; los derivados se generan con `tools/make_assets.py`, que requiere Pillow y numpy).

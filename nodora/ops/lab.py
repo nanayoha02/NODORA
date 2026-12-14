@@ -22,7 +22,7 @@ from ..core.config import APP_NAME, APP_VERSION, Settings
 from ..core.profiles import profile_for
 from ..core.session import RemoteError, RemoteSession, tcp_probe
 from ..core.validators import (ValidationError, is_within, safe_join, validate_name,
-                               validate_port_range, validate_revealed_path, validate_service_name,
+                               parse_ports, validate_revealed_path, validate_service_name,
                                validate_student_id)
 
 SUBDIRS = ["Archivos", "Respaldos", "Restaurados", "Evidencias", "Informes", "Temporales"]
@@ -66,7 +66,7 @@ class Lab:
     @property
     def base(self) -> str:
         """Carpeta personal remota (validada para no salir de remote_base)."""
-        root = self.cfg.remote_base
+        root = getattr(self.s, "root", None) or self.cfg.remote_base
         if self.s.os_kind == "linux" and re.match(r"^[A-Za-z]:", root):
             root = "/srv/laboratorio"
         return safe_join(root, self.student_id)
@@ -93,7 +93,15 @@ class Lab:
         self._rec(action, "error", error=str(e), **kw)
         return Result(False, str(e))
 
-    def _run(self, cmd, timeout=60):
+    @property
+    def files_only(self) -> bool:
+        return bool(getattr(self.s, "files_only", False))
+
+    def _run(self, cmd, timeout=60, files=False):
+        """`files=True` marca órdenes de archivos (suma, zip, crear carpeta): en modo carpeta
+        compartida se ejecutan en este equipo sobre la ruta de red. El resto exige SSH."""
+        if files and self.files_only:
+            return self.s.run_local(cmd.exec, timeout)
         return self.s.run(cmd.exec, timeout=timeout)
 
     def _require_base(self) -> None:
@@ -119,7 +127,7 @@ class Lab:
                 f.write(txt)
             remote = safe_join(self.base, "identificacion.txt")
             if self.s.exists(self.base) is not True:
-                self._run(self.prof.make_dir(self.base))
+                self._run(self.prof.make_dir(self.base), files=True)
             self.s.write_text(remote, txt)
             ok = self.s.read_text(remote) == txt
             self._rec(act, "verificada" if ok else "ejecutada", params={"id": sid, "grupo": group},
@@ -136,7 +144,7 @@ class Lab:
             base = self.base
             created, kept = [], []
             if self.s.exists(base) is not True:
-                r = self._run(self.prof.make_dir(base))
+                r = self._run(self.prof.make_dir(base), files=True)
                 if not r.ok:
                     raise RemoteError(f"No se pudo crear {base}: {r.err.strip()[:200]}")
             for d in SUBDIRS:
@@ -266,8 +274,8 @@ class Lab:
                    cancel=None) -> Result:
         act = "12 Examinar puertos TCP autorizados"
         try:
-            a, b = validate_port_range(range_text or self.cfg.lab_port_range)
-            ports = list(range(a, b + 1))
+            ports = parse_ports(range_text or self.cfg.lab_port_range)
+            a, b = ports[0], ports[-1]
             res: dict[int, str] = {}
             done = [0]
 
@@ -283,9 +291,9 @@ class Lab:
                     if progress:
                         progress(done[0], len(ports))
             opened = [p for p, s in res.items() if s == "abierto"]
-            self._rec(act, "ejecutada", params={"rango": f"{a}-{b}", "abiertos": opened,
+            self._rec(act, "ejecutada", params={"puertos": ports if len(ports) <= 20 else f"{a}-{b}", "abiertos": opened,
                                                 "sin_respuesta": sum(v == "sin respuesta" for v in res.values())})
-            return Result(True, f"Rango {a}-{b}: abiertos {opened or 'ninguno'}.", {"range": (a, b), "ports": res})
+            return Result(True, f"Puertos {', '.join(map(str, ports)) if len(ports) <= 8 else f'{a}-{b}'}: abiertos {opened or 'ninguno'}.", {"range": (a, b), "ports": res})
         except ValidationError as e:
             return self._fail(act, e)
 
@@ -399,11 +407,11 @@ class Lab:
             final = self.unique_name(folder, want)
             dst = safe_join(folder, final)
             c = self.prof.copy(src, dst)
-            r = self._run(c)
+            r = self._run(c, files=True)
             if not r.ok:
                 raise RemoteError(r.err.strip()[:200] or "La copia falló.")
-            h1 = self.prof.parse_hash(self._run(self.prof.sha256(src)).out)
-            h2 = self.prof.parse_hash(self._run(self.prof.sha256(dst)).out)
+            h1 = self.prof.parse_hash(self._run(self.prof.sha256(src), files=True).out)
+            h2 = self.prof.parse_hash(self._run(self.prof.sha256(dst), files=True).out)
             ok = bool(h1) and h1 == h2 and self.s.exists(src) is True
             self._rec(act, "verificada" if ok else "ejecutada", source=src, destination=dst,
                       params={"sha256": h1[:16]})
@@ -413,7 +421,7 @@ class Lab:
 
     # ------------------------------------------------------------------ 21-22 respaldo
     def _manifest(self, folder: str, exclude: list[str]) -> list[dict]:
-        r = self._run(self.prof.manifest(folder, exclude), 600)
+        r = self._run(self.prof.manifest(folder, exclude), 600, files=True)
         if not r.ok:
             raise RemoteError(f"No se pudo generar el manifiesto: {r.err.strip()[:200]}")
         return self.prof.parse_manifest(r.out)
@@ -430,12 +438,12 @@ class Lab:
             files = self._manifest(self.base, excl)
             if not files:
                 raise ValidationError("No hay archivos que respaldar (la carpeta personal está vacía).")
-            r = self._run(self.prof.backup(self.base, archive, excl), 900)
+            r = self._run(self.prof.backup(self.base, archive, excl), 900, files=True)
             if not r.ok:
                 raise RemoteError(f"El respaldo falló: {r.err.strip()[:200]}")
             if self.s.exists(archive) is not True:
                 raise RemoteError("El archivo de respaldo no apareció en BOSGAME.")
-            ah = self.prof.parse_hash(self._run(self.prof.sha256(archive), 600).out)
+            ah = self.prof.parse_hash(self._run(self.prof.sha256(archive), 600, files=True).out)
             manifest = {"app": f"{APP_NAME} {APP_VERSION}", "fecha": datetime.now().astimezone().isoformat(timespec="seconds"),
                         "sesion": self.log.session_id, "origen": self.base, "archivo": archive,
                         "sha256_archivo": ah, "tamano_archivo": self.s.stat_size(archive),
@@ -464,11 +472,11 @@ class Lab:
             if self.s.exists(archive) is not True or self.s.exists(mani_path) is not True:
                 raise ValidationError("Falta el respaldo o su manifiesto.")
             mani = json.loads(self.s.read_text(mani_path))
-            ah = self.prof.parse_hash(self._run(self.prof.sha256(archive), 600).out)
+            ah = self.prof.parse_hash(self._run(self.prof.sha256(archive), 600, files=True).out)
             if ah != mani["sha256_archivo"]:
                 raise RemoteError("El respaldo está dañado: su suma SHA-256 no coincide con el manifiesto.")
             dest = safe_join(self.sub("Restaurados"), "restaurado_" + stamp())
-            r = self._run(self.prof.restore(archive, dest), 900)
+            r = self._run(self.prof.restore(archive, dest), 900, files=True)
             if not r.ok:
                 raise RemoteError(f"La restauración falló: {r.err.strip()[:200]}")
             got = {f["path"].replace("\\", "/"): f for f in self._manifest(dest, [])}

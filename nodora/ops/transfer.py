@@ -106,7 +106,8 @@ class TransferCancelled(Exception):
 
 def _remote_hash(session, path: str) -> str:
     prof = profile_for(session.os_kind)
-    r = session.run(prof.sha256(path).exec, timeout=600)
+    runner = session.run_local if getattr(session, "files_only", False) else session.run
+    r = runner(prof.sha256(path).exec, timeout=600)
     if not r.ok:
         raise RemoteError(f"No se pudo calcular la suma remota: {r.err.strip()[:200]}")
     return prof.parse_hash(r.out)

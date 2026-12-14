@@ -12,7 +12,7 @@ from typing import Optional
 
 from ..core.profiles import Cmd
 from ..core.session import RemoteError, tcp_probe
-from ..core.validators import (ValidationError, validate_port_range, validate_service_name)
+from ..core.validators import (ValidationError, parse_ports, validate_service_name)
 from .lab import Lab
 
 MENU = {
@@ -52,7 +52,8 @@ class PortDrill:
     def __init__(self, lab: Lab):
         self.lab = lab
         self.st = DrillState()
-        self.range = validate_port_range(lab.cfg.lab_port_range)
+        _pp = parse_ports(lab.cfg.lab_port_range)
+        self.range = (_pp[0], _pp[-1])
         self._pending: Optional[tuple[int, Cmd, dict]] = None
 
     # ---- 1. estado inicial

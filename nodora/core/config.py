@@ -17,14 +17,24 @@ def app_dir() -> Path:
     return p
 
 
+def raw_rev(f: Path) -> int:
+    try:
+        return int(json.loads(f.read_text("utf-8")).get("cfg_rev", 1)) if f.exists() else 2
+    except (OSError, ValueError, TypeError):
+        return 1
+
+
 @dataclass
 class Settings:
     # Conexión (acción 1)
-    host: str = "192.168.1.120"
-    port: int = 22
-    username: str = "admin"
+    host: str = "192.168.10.223"           # BOSGAME-SRV (manual del semestral)
+    port: int = 5985                       # WinRM (PSRP); 22 si se usa SSH
+    username: str = "BOSGAME-SRV\\Semestral"
     auth_method: str = "password"          # password | key
     key_path: str = ""
+    conn_mode: str = "psrp"                # psrp (PowerShell Remoting + SMB) | ssh | smb (solo archivos)
+    smb_share: str = "Laboratorio"         # recurso compartido de la carpeta de trabajo
+    cfg_rev: int = 2
     connect_timeout: int = 10
     refresh_seconds: int = 5
     # Identidad (acción 2)
@@ -35,9 +45,9 @@ class Settings:
     remote_base: str = r"C:\Laboratorio"   # el identificador se añade debajo
     local_dir: str = str(Path.home() / "NODORA")
     # Parámetros que fija el docente (sin tocar el código)
-    lab_port_range: str = "8000-8010"
-    lab_services: str = "sshd,Spooler,W32Time"          # servicios a consultar (acción 13)
-    practice_service: str = "NodoraLab"                 # servicio de práctica (14 y 15)
+    lab_port_range: str = "445,5985,18080"
+    lab_services: str = "SemestralTCP,WinRM,LanmanServer"   # servicios a consultar (acción 13)
+    practice_service: str = "SemestralTCP"                  # servicio de práctica (acción 14)
     practice_process: str = ""                          # nombre de proceso de práctica (opcional)
     revealed_path: str = ""                             # acción 25 (puede quedar vacío)
     # Preferencias de interfaz
@@ -73,6 +83,12 @@ class Settings:
                         setattr(s, k, v)
             except (OSError, ValueError):
                 pass
+        if raw_rev(f) < 2:   # configuración anterior al manual: adopta los parámetros del laboratorio
+            d = cls()
+            for k in ("host", "port", "username", "auth_method", "key_path", "conn_mode", "smb_share",
+                      "remote_base", "lab_port_range", "lab_services", "practice_service"):
+                setattr(s, k, getattr(d, k))
+            s.cfg_rev = 2
         s.sanitize_style()
         return s
 
