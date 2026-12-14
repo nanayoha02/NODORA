@@ -1,117 +1,93 @@
-> **IMPORTANTE:** el laboratorio usa **PowerShell Remoting (WinRM 5985) + SMB (445)**, no SSH. Para el semestral siga `docs/laboratorio_psrp.md`; lo que este documento diga de SSH aplica solo al modo opcional.
-
 # NODORA · Remote System Management
 
-Aplicación de escritorio para **Windows** que monitorea, administra y mantiene de forma remota el mini PC **BOSGAME**
-(Windows o Linux) por **SSH/SFTP** en red local. Implementa las 25 acciones del proyecto semestral más dos de tráfico de red (26 y 27); cada operación se
-ejecuta de verdad en el equipo remoto, se **comprueba** su estado real y queda registrada en `actividad.csv`.
+Aplicación de escritorio para **Windows** que monitorea, administra y mantiene de forma remota el mini PC **BOSGAME-SRV**
+(Windows 11 Pro) en una red local aislada. Usa **PowerShell Remoting (PSRP sobre WinRM, puerto 5985)** para los comandos y
+**SMB (puerto 445)** para los archivos, tal como exige el laboratorio. Implementa las **24 acciones** del semestral (la 15 fue
+eliminada) más funciones extra de tráfico de red; cada operación se ejecuta de verdad, se **comprueba** su estado real y queda
+registrada en `actividad.csv`.
 
 **Ficha del producto**
-- **Público objetivo:** estudiantes y técnicos que administran un equipo remoto en un laboratorio o red doméstica.
-- **Beneficios:** una sola interfaz para monitoreo, red/servicios, archivos con integridad SHA-256, respaldos y evidencias.
-- **Limitaciones reales:** un solo equipo administrado; requiere OpenSSH en BOSGAME; las acciones 14 y 15 necesitan una cuenta
-  administradora; el respaldo en Windows usa `Compress-Archive` (límite de 2 GB por archivo en PowerShell 5.1);
-  el panel muestrea CPU/RAM cada pocos segundos, no es un monitor continuo; la captura limita duración (5–60 s) y, en Linux, número de paquetes; en Windows `pktmon` captura solo cabeceras (128 bytes por paquete) y su sintaxis puede variar entre versiones.
+- **Público objetivo:** estudiantes y técnicos que administran un equipo Windows remoto en una red local.
+- **Beneficios:** una sola interfaz para monitoreo, red y servicios, archivos con integridad SHA-256, respaldos y evidencias.
+- **Limitaciones reales:** un solo equipo; con la cuenta `Semestral` (no administradora) solo se hace lo que Windows le permite;
+  el respaldo usa `Compress-Archive` (2 GB por archivo en PowerShell 5.1); el panel muestrea CPU y RAM cada pocos segundos.
 
 ## 1. Requisitos
 | Lado | Requisito |
 |---|---|
-| Cliente | Windows 10/11 64 bits, Python 3.10+ (solo para desarrollo), PySide6, paramiko |
-| BOSGAME (Windows) | OpenSSH Server activo, PowerShell 5.1+, cuenta administradora; `pktmon` (incluido en Windows 10 1809+/11) para la captura |
-| BOSGAME (Linux) | OpenSSH, `systemd`, `sudo` sin contraseña para la cuenta (acciones 14/15/27); `tcpdump` y `ss` instalados |
-| Red | Misma red local; sin internet durante la evaluación |
+| Cliente | Windows 10/11 de 64 bits, Python 3.10+, `requirements.txt` (PySide6, pypsrp; paramiko solo para el modo SSH opcional) |
+| Servidor | BOSGAME-SRV · 192.168.10.223 · WinRM 5985 · SMB 445 · cuenta `BOSGAME-SRV\Semestral` (la prepara el docente) |
+| Red | LAN 192.168.10.0/24 por switch, sin Internet durante la evaluación |
 
-**Versión probada del cliente:** anótela aquí tras la prueba real → `Windows ____ build ____ · Python ____ · PySide6 ____ · paramiko ____`.
-
-### Preparar BOSGAME (Windows), una sola vez, en PowerShell como administrador
-```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-Start-Service sshd
-Set-Service -Name sshd -StartupType Automatic
-New-NetFirewallRule -Name sshd -DisplayName "OpenSSH Server" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
-```
+**Versión probada del cliente:** `Windows ____ build ____ · Python ____ · PySide6 ____ · pypsrp ____`.
 
 ## 2. Instalación
-**Opción A · ejecutable:** ejecute `build_exe.bat` (necesita internet una vez). Resultado: `dist\NODORA\NODORA.exe`.
-**Opción B · desarrollo:** `run_dev.bat` (crea el entorno, instala dependencias y abre la app).
-**Opción C · instalada como aplicación:** después de `build_exe.bat`, ejecute `instalar_nodora.bat`: crea accesos directos en el Escritorio y en el menú Inicio y la registra en *Aplicaciones instaladas* (sin permisos de administrador). Se desinstala desde Windows; sus datos quedan en `%APPDATA%\NODORA`.
-Las pruebas automáticas (92) usan `sh` y herramientas Linux: ejecútelas en Linux o WSL con `python -m pytest tests -q`; no forman parte del build de Windows.
+1. Instale las dependencias (con Internet, antes del turno): `python -m pip install -r requirements.txt`.
+2. Inicie con doble clic en **`iniciar_nodora.bat`** o con `python -m nodora`. Es la instalación reproducible.
+3. Opcional: `build_exe.bat` genera `dist\NODORA\NODORA.exe` y `instalar_nodora.bat` lo instala. Si una directiva de Control de
+   aplicaciones lo bloquea, use el paso 2.
+
+Las pruebas automáticas (105) se ejecutan con `python -m pytest tests -q`.
 
 ## 3. Primeros pasos
-1. **Conexión SSH** → IP de BOSGAME, puerto, usuario y contraseña (se mantiene solo en memoria) → *Guardar* → *Conectar*.
-   La primera vez se pide confirmar la **huella** del equipo y se fija en `known_hosts`.
-2. En el mismo panel, **Identificación** → nombre, grupo e identificador (sin `/`, `\` ni `..`) → *Preparar carpeta personal*.
-3. En **Configuración › Parámetros del laboratorio** escriba lo que entregue el docente: rango TCP, servicios, servicio de práctica
-   y (el día de la evaluación) la ruta revelada. No hay que tocar el código.
+1. **Conexión** → modo *PowerShell Remoting + SMB* → IP `192.168.10.223`, puerto `5985`, usuario `BOSGAME-SRV\Semestral`,
+   carpeta compartida `Laboratorio` → contraseña (solo en memoria) → *Conectar*.
+2. **Identificación** → nombre, grupo e identificador (`APELLIDO_NOMBRE`) → *Preparar carpeta personal*.
+3. **Configuración › Parámetros del laboratorio**: ya trae los datos del docente; la ruta revelada (acción 25) se escribe el día del turno.
+
+Guía completa del laboratorio: `docs/laboratorio_psrp.md`.
 
 ## 4. Mapa de funciones
 | Sección | Acciones |
 |---|---|
 | Panel principal | resumen en vivo: cabina 3D con CPU, RAM, discos y tiempo activo reales (sin datos, queda en reposo) |
-| Centro de control | escena isométrica PC · router · BOSGAME · Internet con el tráfico real, rankings y gráficas |
-| Conexión SSH | 1 configurar · 2 identificar · 3 conectar/desconectar · 4 carpeta personal |
+| Centro de control | escena isométrica PC · router · BOSGAME · Internet con tráfico real, rankings y gráficas |
+| Conexión | 1 configurar · 2 identificar · 3 conectar/desconectar · 4 carpeta personal |
 | Monitoreo | 5 sistema · 6 CPU · 7 RAM · 8 almacenamiento · 9 procesos |
-| Red y servicios | 10 red · 11 conectividad · 12 puertos · 13 servicios · 14 servicio de práctica · 15 diagnóstico de puerto |
-| Tráfico de red | «Red viva» interactiva (mouse, clic, filtros por tipo y alertas) · 26 gráfica en vivo (bytes/s por interfaz) y conexiones TCP · 27 captura de paquetes con tabla, resumen y descarga del `.pcap` para Wireshark |
+| Red y servicios | 10 red · 11 conectividad · 12 puertos (445, 5985, 18080) · 13 servicios · 14 servicio `SemestralTCP` |
 | Archivos y mantenimiento | 16 explorar · 17 subcarpeta · 18 enviar · 19 descargar · 20 copiar · 21 respaldo · 22 restauración · 23 temporales · 25 ruta revelada |
-| Historial e informes | 24 historial e informe (local + BOSGAME, sincroniza pendientes sin duplicar) |
+| Historial e informes | 24 historial e informe (local + servidor, sincroniza pendientes sin duplicar) |
+| Tráfico de red (extra) | «Red viva» interactiva, tráfico en vivo y captura de paquetes (esta última requiere privilegios) |
 
-Estructura creada en BOSGAME: `<carpeta base>\<identificador>\{Archivos, Respaldos, Restaurados, Evidencias, Informes, Temporales}`
+Estructura en el servidor: `C:\Laboratorio\<identificador>\{Archivos, Respaldos, Restaurados, Evidencias, Informes, Temporales}`
 más `identificacion.txt` y `actividad.csv`.
 
-## 5. Cómo se garantiza que "ejecutada" ≠ "verificada"
+## 5. «Ejecutada» frente a «verificada»
 | Operación | Comprobación real |
 |---|---|
-| Crear carpeta / identidad | se lista o se relee el archivo desde BOSGAME |
-| Enviar / descargar | SHA-256 local frente a SHA-256 calculado **en BOSGAME**; archivo `.part` hasta verificar |
+| Crear carpeta / identidad | se lista o se relee el archivo desde el servidor (por SMB) |
+| Enviar / descargar | SHA-256 local frente a SHA-256 calculado **en el servidor**; `.part` hasta verificar |
 | Copiar | SHA-256 origen = destino y el original sigue existiendo |
-| Servicio de práctica | se consulta el estado después de cada orden |
-| Cierre del puerto (15) | el puerto desaparece de la lista de escucha **y** la conexión TCP es *rechazada*; un timeout solo no basta |
-| Respaldo / restauración | manifiesto con SHA-256 por archivo; restauración comparada contra el manifiesto |
+| Servicio de práctica | se consulta el estado después de cada orden y se prueba el puerto 18080 |
+| Respaldo / restauración | manifiesto con SHA-256 por archivo; la restauración se compara con el manifiesto |
 | Limpieza de temporales | tamaño de `Temporales` medido antes y después |
-| Tráfico en vivo (26) | tasas = diferencia de contadores ÷ tiempo real entre lecturas; si un contador baja (reinicio) se descarta ese intervalo |
-| Captura (27) | el archivo se descarga con SHA-256 verificado contra BOSGAME y se analiza localmente; si no hubo paquetes se informa tal cual |
 
 ## 6. Seguridad
-- Contraseñas nunca se guardan ni se registran (`settings.json` no las contiene; el registro las enmascara).
+- La contraseña nunca se guarda ni se registra, ni está en el código.
+- WinRM con NTLM/Negotiate y cifrado de mensajes; no se usa pywinrm/WinRS.
 - Rutas validadas: no se puede salir de la carpeta personal (`..`, rutas absolutas, prefijos engañosos); la acción 25 es la única excepción.
-- Comandos remotos solo con plantillas controladas y parámetros validados; PowerShell se envía codificado (`-EncodedCommand`).
-- Huella del servidor SSH confirmada y fijada; cambio de huella ⇒ conexión cancelada.
+- Comandos remotos solo con plantillas controladas; PowerShell se envía codificado.
+- No se elevan privilegios ni se detienen servicios de infraestructura (WinRM, LanmanServer).
 
 ## 7. Solución de problemas
-| Síntoma | Causa probable / solución |
-|---|---|
-| "Sin respuesta de IP:22" | equipo apagado, IP incorrecta o firewall; pruebe *Probar conexión* y `ping` |
-| "rechazó la conexión" | `sshd` no está activo: `Start-Service sshd` |
-| "Autenticación rechazada" | usuario/contraseña; en dominios use `usuario@dominio` |
-| Acción 14/15 "permisos insuficientes" | use una cuenta administradora (Windows) o `sudo` sin contraseña (Linux) |
-| "Falta la biblioteca paramiko" | `pip install -r requirements.txt` |
-| Acción 27 «se necesitan privilegios» | ejecute con cuenta administradora (Windows) o con `sudo` sin contraseña (Linux) |
-| Acción 27 «herramienta no instalada» | Linux: `sudo apt install tcpdump`; Windows: actualice a Windows 10 1809+ para tener `pktmon` |
-| Respaldo muy lento | tamaño grande; el cálculo de sumas SHA-256 recorre todos los archivos |
+Ver la tabla de `docs/laboratorio_psrp.md` (sección 8) y `docs/manual_usuario.md` (sección 7).
 
 ## 8. Uso de IA y defensa
 Este proyecto se desarrolló con ayuda de Claude (IA). **Documente en su informe qué partes usó**, verifíquelas y prepárese para
-explicar y modificar el código en la defensa. Archivos clave: `nodora/core/profiles.py` (comandos por SO), `nodora/ops/lab.py`
-(acciones), `nodora/ops/transfer.py` (integridad), `nodora/ops/portdrill.py` (acción 15), `nodora/core/validators.py` (seguridad).
-Temas a dominar: cliente vs. equipo remoto, conectividad vs. autenticación, puerto vs. servicio, PID vs. proceso, respaldo vs.
-restauración, permisos y elevación en Windows, integridad por hash y diferencia entre operación solicitada y comprobada.
+explicar y modificar el código. Archivos clave: `nodora/core/session.py` (PSRP y SMB), `nodora/core/profiles.py` (comandos),
+`nodora/ops/lab.py` (acciones), `nodora/ops/transfer.py` (integridad), `nodora/core/validators.py` (seguridad).
 
-## 9. Entregables y matriz
+## 9. Entregables
 | Entregable | Archivo |
 |---|---|
-| Matriz de acciones y pruebas de aceptación | `docs/matriz_acciones.csv` (ábrala en Excel; complete *Resultado obtenido*, *Evidencia* y *Estado*) |
-| Guía para probar las 25 acciones y los casos de falla | `docs/guia_pruebas.md` |
+| Matriz de las 24 acciones y pruebas de aceptación | `docs/matriz_acciones.csv` |
+| Guía del laboratorio (PSRP + SMB) | `docs/laboratorio_psrp.md` |
+| Guía de pruebas | `docs/guia_pruebas.md` |
 | Manual de usuario | `docs/manual_usuario.md` |
 | Ficha del producto | `docs/ficha_producto.md` |
-| Esquema del informe y preguntas de la defensa | `docs/esquema_informe.md` |
+| Esquema del informe y preguntas de defensa | `docs/esquema_informe.md` |
 
-Las capturas complementan los archivos conservados en `Evidencias`.
-
-## 10. Estilo visual
-Nueve temas (Smart, Ciruela, Lima, Noche, iPhone, Salvia, Peluche, Claro y Oscuro) más «Sistema». El predeterminado es **Ciruela**. Se cambia en *Configuración › Apariencia*; la aplicación se reinicia para aplicar el cambio por completo.
-En *Personalizar estilo* se eligen el color de acento, el color y el tipo de letra, el tamaño y el redondeo de las esquinas; la app corrige automáticamente los colores de letra con poco contraste.
-Al abrir muestra una pantalla de carga con el logo. La cabina del Panel principal, el Centro de control y la «Red viva» se adaptan al tema activo.
-
-## 11. Créditos y licencias
-Qt for Python / PySide6 (LGPL-3.0) · paramiko (LGPL-2.1) · Inter (SIL OFL 1.1, opcional). Logo e icono: logo oficial de NODORA (`assets/nodora_logo_full.png`; los derivados se generan con `tools/make_assets.py`, que requiere Pillow y numpy).
+## 10. Estilo visual y créditos
+Nueve temas (Smart, Ciruela, Lima, Noche, iPhone, Salvia, Peluche, Claro y Oscuro) más «Sistema»; el predeterminado es **Ciruela**.
+Qt for Python / PySide6 (LGPL-3.0) · pypsrp y pyspnego (MIT) · paramiko (LGPL-2.1, modo SSH opcional) · Inter (SIL OFL 1.1, opcional).
+Logo e icono: logo oficial de NODORA (`assets/nodora_logo_full.png`).

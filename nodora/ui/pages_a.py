@@ -1,4 +1,4 @@
-"""Páginas: Panel principal, Conexión SSH y Monitoreo (acciones 1-9)."""
+"""Páginas: Panel principal, Conexión y Monitoreo (acciones 1-9)."""
 from __future__ import annotations
 
 import os
@@ -48,7 +48,7 @@ class Page(QScrollArea):
 
     def lab(self):
         if not self.state.lab:
-            Msg.warn(self, "Primero conecte con BOSGAME (sección Conexión SSH).")
+            Msg.warn(self, "Primero conecte con BOSGAME (sección Conexión).")
             return None
         return self.state.lab
 
@@ -207,9 +207,9 @@ class DashboardPage(Page):
         fill_table(self.actlist, [(r["result"].capitalize(), r["action"], r["timestamp"][11:19]) for r in rows])
 
 
-# ======================================================================== Conexión SSH
+# ======================================================================== Conexión
 class ConnectionPage(Page):
-    title, subtitle = "Conexión SSH", "Una conexión segura. Todo bajo control."
+    title, subtitle = "Conexión", "Una conexión segura. Todo bajo control."
     connection_changed = Signal(bool)
 
     def __init__(self, state, nav=None):

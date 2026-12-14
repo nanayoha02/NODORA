@@ -105,7 +105,7 @@ def test_defaults_follow_manual(tmp_path, monkeypatch):
     assert s.lab_port_range == "445,5985,18080" and s.practice_service == "SemestralTCP"
     s.save()
     saved = (tmp_path / "settings.json").read_text("utf-8")
-    assert '"password":' not in saved and "12345678a" not in saved      # la contraseña nunca se guarda
+    assert '"password":' not in saved and "PruebaClave" not in saved      # la contraseña nunca se guarda
 
 
 def test_old_config_is_migrated(tmp_path, monkeypatch):

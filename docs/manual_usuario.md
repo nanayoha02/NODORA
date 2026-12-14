@@ -1,10 +1,8 @@
-> **IMPORTANTE:** el laboratorio usa **PowerShell Remoting (WinRM 5985) + SMB (445)**, no SSH. Para el semestral siga `docs/laboratorio_psrp.md`; lo que este documento diga de SSH aplica solo al modo opcional.
-
 # Manual de usuario · NODORA
 
 ## 1. Qué es
-NODORA es una aplicación de Windows que se conecta por SSH a otro equipo (el BOSGAME) y realiza en él 25 operaciones de
-monitoreo, administración y mantenimiento, más dos de tráfico de red. Cada operación se **comprueba** en el equipo remoto y
+NODORA es una aplicación de Windows que se conecta por PowerShell Remoting (WinRM) y SMB al equipo BOSGAME-SRV y realiza en él
+las 24 operaciones del semestral de monitoreo, administración y mantenimiento (la acción 15 fue eliminada), más extras de tráfico de red. Cada operación se **comprueba** en el equipo remoto y
 queda registrada.
 
 > **Capturas:** este manual indica con **[Captura: …]** dónde insertar una imagen. Tómalas con la aplicación abierta y
@@ -13,49 +11,44 @@ queda registrada.
 ## 2. Requisitos
 | Lado | Requisito |
 |---|---|
-| Tu computadora | Windows 10/11 de 64 bits. Para desarrollo: Python 3.10 o superior. |
-| BOSGAME (Windows) | OpenSSH Server activo, PowerShell 5.1 o superior y una cuenta administradora. |
-| BOSGAME (Linux) | OpenSSH, `systemd`, `sudo` sin contraseña para la cuenta y `tcpdump`. |
-| Red | Las dos computadoras en la misma red local. |
+| Tu computadora | Windows 10/11 de 64 bits con puerto Ethernet o adaptador USB–Ethernet, Python 3.10 o superior y las dependencias de `requirements.txt` (incluye `pypsrp`). Instálelas **antes**: durante la evaluación no hay Internet. |
+| BOSGAME-SRV | Windows 11 Pro con WinRM (TCP 5985) y SMB (TCP 445) activos y la cuenta `BOSGAME-SRV\Semestral`; lo prepara el docente. |
+| Red | LAN 192.168.10.0/24 por switch, sin puerta de enlace ni Internet. IP fija propia (ver el registro del manual del docente). |
 
 ## 3. Instalación
+1. Abra PowerShell en la carpeta del proyecto: `cd C:\Users\<usuario>\Downloads\nodora_app\nodora_app`.
+2. Instale las dependencias: `python -m pip install -r requirements.txt` (con Internet, una sola vez).
+3. Inicie la aplicación con doble clic en **`iniciar_nodora.bat`** o con `python -m nodora`.
+4. Opcional: `.\build_exe.bat` genera `dist\NODORA\NODORA.exe` e `instalar_nodora.bat` lo instala. Si Windows lo bloquea
+   («Una directiva de Control de aplicaciones bloqueó este archivo»), use el paso 3: es la instalación reproducible.
 
-### 3.1 Preparar el BOSGAME (Windows), una sola vez
-En PowerShell **como administrador**:
-```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-Start-Service sshd
-Set-Service -Name sshd -StartupType Automatic
-New-NetFirewallRule -Name sshd -DisplayName "OpenSSH Server" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
-ipconfig
-```
-Anota la dirección IPv4.
-
-### 3.2 Instalar NODORA en tu computadora
-1. Abre PowerShell en la carpeta del proyecto.
-2. Genera el ejecutable: `.\build_exe.bat` (necesita internet una vez). Queda en `dist\NODORA\NODORA.exe`.
-3. Instálala como aplicación: `.\instalar_nodora.bat`. Crea un acceso directo en el Escritorio y en el menú Inicio, y la registra en
-   *Configuración › Aplicaciones*.
-4. Para desinstalar, usa *Aplicaciones instaladas*. Tus datos quedan en `%APPDATA%\NODORA`.
-
-Para desarrollo, `.\run_dev.bat` abre la aplicación sin instalarla.
-
-Al abrir NODORA verás una pantalla de carga con el logo.
+Al abrir NODORA verá una pantalla de carga con el logo.
 
 **[Captura: pantalla de carga]**
 
-## 4. Primeros pasos
-1. Abre **Conexión SSH**.
-2. En *Configuración de conexión* escribe la IP del BOSGAME, el puerto `22`, el usuario y el método (contraseña o clave).
-   Pulsa **Guardar configuración**. La contraseña no se guarda.
-3. Pulsa **Conectar**. La primera vez aparece la **huella** del equipo: compárala con la real y acepta. Si cambia después, la
-   conexión se cancela.
-4. En *Identificación del estudiante* escribe nombre, grupo e identificador y pulsa **Guardar identidad**.
-5. Pulsa **Preparar carpeta personal**. Se crean las carpetas Archivos, Respaldos, Restaurados, Evidencias, Informes y Temporales.
-6. En **Configuración › Parámetros del laboratorio** escribe lo que indique el docente: carpeta base, rango TCP, servicios,
-   servicio de práctica y ruta revelada.
+### 3.1 Configurar su computadora para el laboratorio
+Solo el adaptador Ethernet del switch debe estar activo. Configure IPv4 manual con su IP, máscara 255.255.255.0 y **sin puerta de
+enlace ni DNS**. Después compruebe:
+```powershell
+ipconfig
+Test-Connection 192.168.10.223 -Count 2
+445,5985,18080 | ForEach-Object { Test-NetConnection 192.168.10.223 -Port $_ -InformationLevel Quiet }
+```
+Los tres puertos deben dar `True`. Si WinRM no confía en la IP (una sola vez, PowerShell como administrador del cliente):
+`Set-Item WSMan:\localhost\Client\TrustedHosts -Value 192.168.10.223 -Concatenate -Force`.
 
-**[Captura: Conexión SSH conectada]**
+## 4. Primeros pasos
+1. Abra **Conexión**. El modo predeterminado es *PowerShell Remoting + SMB · laboratorio*.
+2. Compruebe: IP `192.168.10.223`, puerto `5985`, usuario `BOSGAME-SRV\Semestral`, carpeta compartida `Laboratorio`.
+   Pulse **Guardar configuración** (la contraseña no se guarda).
+3. Escriba la contraseña de práctica y pulse **Conectar**. Debe aparecer *Conectado por PSRP + SMB*.
+4. En *Identificación del estudiante* escriba nombre completo, grupo e identificador (`APELLIDO_NOMBRE`) y pulse **Guardar identidad**.
+5. Pulse **Preparar carpeta personal**: se crean Archivos, Respaldos, Restaurados, Evidencias, Informes y Temporales en
+   `C:\Laboratorio\<identificador>`.
+6. En **Configuración › Parámetros del laboratorio** ya están los datos del docente (puertos 445, 5985 y 18080; servicios
+   SemestralTCP, WinRM y LanmanServer; servicio de práctica SemestralTCP). La ruta revelada (acción 25) la indica el docente en el turno.
+
+**[Captura: Conexión conectada]**
 
 ## 5. Funciones por sección
 
@@ -79,14 +72,13 @@ tráfico real de bajada y de subida. Incluye rankings de procesos y conexiones, 
 - **Almacenamiento** (8): capacidad, usado y libre por unidad.
 - **Procesos** (9): nombre, PID y consumo. Escribe un nombre para resaltar un proceso de prueba.
 
-### 5.4 Red y servicios (acciones 10 a 15)
+### 5.4 Red y servicios (acciones 10 a 14)
 - **Comprobar conectividad** (11): indica método, respuesta y tiempo. Sin respuesta no significa equipo apagado.
 - **Interfaz de red** (10): interfaces, IP, MAC, prefijo, puerta de enlace y DNS.
-- **Puertos TCP autorizados** (12): examina solo el rango autorizado.
+- **Puertos TCP autorizados** (12): examina solo 445, 5985 y 18080.
 - **Servicios y procesos** (13): estado real de los servicios definidos.
-- **Servicio de práctica** (14): iniciar, detener y reiniciar, con el estado consultado después.
-- **Diagnóstico del puerto de práctica** (15): asistente con menú controlado. Muestra la instrucción real antes de
-  ejecutarla, verifica el cierre, guarda la evidencia y restaura el servicio.
+- **Servicio de práctica** (14): iniciar, detener y reiniciar `SemestralTCP`, con el estado consultado después. Al terminar el turno debe quedar en *Running*.
+- La acción 15 fue eliminada por el docente; el asistente del puerto de práctica queda como función extra y no se usa en la evaluación.
 
 ### 5.5 Tráfico de red (acciones 26 y 27)
 - **Red viva:** anillo de partículas que se acelera con los bytes por segundo reales. Cada cajita es una conexión TCP real.
@@ -125,20 +117,20 @@ Muestra la actividad de los últimos 7 días y el registro de operaciones, que d
 ## 7. Solución de problemas
 | Síntoma | Causa probable y solución |
 |---|---|
-| «Sin respuesta de IP:22» | Equipo apagado, IP incorrecta o firewall. Prueba *Probar conexión* y `Test-NetConnection IP -Port 22`. |
-| «Rechazó la conexión» | `sshd` no está activo: `Start-Service sshd`. |
-| «Autenticación rechazada» | Usuario o contraseña. Prueba antes `ssh usuario@IP` desde PowerShell. En dominios usa `usuario@dominio`. |
-| Valores vacíos o ceros en Windows | La cuenta no tiene permisos suficientes. Usa una cuenta administradora. |
-| Acciones 14, 15 o 27 «permisos insuficientes» | Cuenta administradora (Windows) o `sudo` sin contraseña (Linux). |
-| «No se pudo crear /srv/laboratorio/…: permiso denegado» (Linux) | Crea la carpeta base y dásela a tu usuario: `sudo mkdir -p /srv/laboratorio && sudo chown TU_USUARIO /srv/laboratorio`. |
-| Acción 27 «herramienta no instalada» | Linux: `sudo apt install tcpdump`. Windows: usa Windows 10 1809 o superior (`pktmon`). |
-| Windows muestra «protegió su PC» al abrir | La aplicación no está firmada. Pulsa *Más información › Ejecutar de todas formas*. |
-| Error al dibujar un gráfico | El error se muestra en rojo dentro del recuadro y queda en `%APPDATA%\NODORA\ui_error.log`. |
-| La gráfica o el panel quedan en blanco sin conexión | Es lo esperado: sin datos reales no se inventa nada. Conecta primero. |
+| «Falta la biblioteca pypsrp» | `python -m pip install -r requirements.txt` (con Internet, antes del turno). |
+| «Autenticación rechazada» | Use el usuario calificado `BOSGAME-SRV\Semestral` y la contraseña correcta. Si persiste, avise al docente. |
+| «Sin respuesta de IP:5985 (tiempo agotado)» | Cable, IP propia (debe ser 192.168.10.x / 24) o WinRM apagado. Compruebe con `Test-NetConnection 192.168.10.223 -Port 5985`. |
+| «WinRM no acepta la conexión» | El puerto 5985 está cerrado: avise al docente. No desactive firewalls. |
+| «No se encontró el equipo o el recurso compartido» | SMB (445) cerrado o nombre de la carpeta compartida incorrecto (`Laboratorio`). |
+| «Permiso insuficiente» | La cuenta `Semestral` no puede hacer esa operación; es lo esperado en acciones no autorizadas. |
+| Una consulta falla con un error de PowerShell | El entorno de la cuenta puede estar restringido. Capture el mensaje y avise al docente. |
+| Windows bloquea el `.exe` | Política de Control de aplicaciones. Use `iniciar_nodora.bat` o `python -m nodora`. |
+| Error al dibujar un gráfico | El error se muestra en el recuadro y queda en `%APPDATA%\NODORA\ui_error.log`. |
+| La gráfica o el panel quedan en blanco sin conexión | Es lo esperado: sin datos reales no se inventa nada. Conecte primero. |
 
 ## 8. Seguridad
-- Las contraseñas no se guardan ni se registran.
-- La huella del servidor se confirma y se fija; si cambia, la conexión se cancela.
-- Las rutas se validan para no salir de la carpeta personal; la acción 25 es la única excepción, limitada a la ruta autorizada.
+- La contraseña no se guarda ni se registra, y no está en el código.
+- WinRM usa NTLM/Negotiate con cifrado de mensajes; todo viaja por la LAN aislada.
+- Las rutas se validan para no salir de la carpeta personal; la acción 25 es la única excepción, limitada a la ruta que indica el docente.
 - Los comandos remotos son plantillas controladas con parámetros validados.
-- No dejes SSH abierto con contraseñas débiles después de una práctica.
+- No se elevan privilegios, no se detienen servicios de infraestructura y no se desactiva el firewall.

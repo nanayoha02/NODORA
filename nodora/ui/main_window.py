@@ -17,7 +17,7 @@ from .pages_e import ControlPage
 from .state import AppState
 from .widgets import Pill, elevate, muted, run_async
 
-NAV = [("Panel principal", "dash"), ("Centro de control", "control"), ("Conexión SSH", "ssh"), ("Monitoreo", "monitor"), ("Red y servicios", "network"),
+NAV = [("Panel principal", "dash"), ("Centro de control", "control"), ("Conexión", "ssh"), ("Monitoreo", "monitor"), ("Red y servicios", "network"),
        ("Tráfico de red", "traffic"), ("Archivos y mantenimiento", "files"), ("Historial e informes", "history"),
        ("Configuración", "settings")]
 

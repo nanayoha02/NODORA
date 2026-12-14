@@ -18,7 +18,7 @@ from . import theme
 from .pages_a import Page
 from .widgets import BarChart, Card, Msg, Pill, fill_table, make_table, muted, run_async
 
-CATEGORY = {"3": "Conexión SSH", "5": "Sistema", "6": "Sistema", "7": "Sistema", "8": "Sistema", "9": "Sistema",
+CATEGORY = {"3": "Conexión", "5": "Sistema", "6": "Sistema", "7": "Sistema", "8": "Sistema", "9": "Sistema",
             "10": "Red", "11": "Red", "12": "Red", "13": "Servicios", "14": "Administración", "15": "Administración",
             "16": "Archivos", "17": "Archivos", "18": "Transferencia", "19": "Transferencia", "20": "Archivos",
             "21": "Respaldo", "22": "Respaldo", "23": "Mantenimiento", "24": "Informe", "25": "Transferencia",
@@ -300,7 +300,7 @@ class SettingsPage(Page):
         ab.add(t)
         ab.add(muted(
             f"Versión {APP_VERSION}\n"
-            "Autor: " + (c.student_name or "(complete su nombre en Conexión SSH)") + "\n"
+            "Autor: " + (c.student_name or "(complete su nombre en Conexión)") + "\n"
             "Propósito: monitorear, administrar y mantener de forma remota el mini PC BOSGAME por SSH/SFTP en una red local, "
             "dejando evidencias verificables de cada operación.\n"
             "Nombre: NODORA — 'nodo' (el equipo remoto) + 'ora' (hora/guardia): vigilancia continua de un nodo.\n"
