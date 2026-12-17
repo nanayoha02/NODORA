@@ -301,11 +301,11 @@ class SettingsPage(Page):
         ab.add(muted(
             f"Versión {APP_VERSION}\n"
             "Autor: " + (c.student_name or "(complete su nombre en Conexión)") + "\n"
-            "Propósito: monitorear, administrar y mantener de forma remota el mini PC BOSGAME por SSH/SFTP en una red local, "
+            "Propósito: monitorear, administrar y mantener de forma remota el mini PC BOSGAME por PowerShell Remoting (PSRP/WinRM) y SMB en una red local, "
             "dejando evidencias verificables de cada operación.\n"
             "Nombre: NODORA — 'nodo' (el equipo remoto) + 'ora' (hora/guardia): vigilancia continua de un nodo.\n"
-            "Compatibilidad: cliente Windows 10/11 (64 bits); equipo remoto Windows con OpenSSH Server o Linux con OpenSSH.\n"
-            "Créditos y licencias: Qt for Python / PySide6 (LGPL-3.0), paramiko (LGPL-2.1). Logo, icono y gráficos: "
+            "Compatibilidad: cliente Windows 10/11 (64 bits); equipo remoto Windows con WinRM (5985) y carpeta compartida SMB (445); modo SSH opcional.\n"
+            "Créditos y licencias: Qt for Python / PySide6 (LGPL-3.0), pypsrp (MIT), paramiko (LGPL-2.1). Logo, icono y gráficos: "
             "diseño original del autor. Tipografía: Inter (SIL OFL 1.1) si está instalada; de lo contrario, Segoe UI del sistema."))
         self.col.addWidget(ab)
         self.col.addStretch()
